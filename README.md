@@ -1,5 +1,7 @@
 # Panda-Woodcutting-v2Python
 
+**[Illustrated Woodcutting guide](Panda-Woodcutting-v1.4.pdf)** · PDF · 12 pages · v1.4
+
 Cut trees at a chosen grove with wood box support and selectable banking.
 
 **[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.4
