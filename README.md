@@ -2,7 +2,7 @@
 
 Cut trees at a chosen grove with wood box support and selectable banking.
 
-**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.3
+**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.4
 
 > [!IMPORTANT]
 > **A task list takes priority over manual actions.** Leave it empty for manual mode. When the list finishes, the script stops. It won’t start the highlighted manual method.
@@ -65,6 +65,27 @@ Edit the order before starting. A running or paused list is locked. Lists last f
 Start within 18 tiles of the trees you want. The cutter searches this area for matching trees and waits up to 90 seconds for regrowth. For longer regrowth times, check the grove before pressing **Resume**.
 
 Bring a compatible wood box in your backpack to use **Fill**. The script checks the bank for the returned logs after emptying the box. It also banks matching loose logs, special teak or mahogany logs and bird nests. Ivy gives XP without ordinary logs. Site access and any special tools are still required.
+
+## Locations
+
+1. Choose **Location** to filter the method list. **Current spot · all methods** keeps the full list available.
+2. Stand beside your chosen resource. Select the method and bank route, then press **Start** or **Add task**. Each task records the location, your exact tile and the bank route.
+3. For a location with a distance check, start within 60 tiles of its reference point on the same floor. For **On site**, check the area yourself. The script looks for matching nearby resources. Selecting a location does not travel there or unlock access.
+
+| Location | Methods | Start check |
+| --- | --- | --- |
+| Draynor Village | Tree, Oak, Willow | 60 tiles |
+| Lumbridge | Tree, Oak, Willow, Yew | 60 tiles |
+| Seers' Village | Tree, Oak, Willow, Maple, Yew | 60 tiles |
+| Catherby | Tree, Oak, Willow, Yew | 60 tiles |
+| Karamja | Teak, Mahogany | 60 tiles |
+| Menaphos Imperial District | Acadia | 60 tiles |
+| Daemonheim Island (30 Dung) | Willow, Maple | 60 tiles |
+| South of Cairn Isle | Mahogany | 60 tiles |
+| Crwys (Plague's End) | Magic | 60 tiles |
+| Dalia's nursery (grown) | Eternal magic | 60 tiles |
+| Ivy wall on site | Choking ivy | On site |
+| Fenmoor on site | Petrified roots | On site |
 
 ## Methods
 

@@ -77,6 +77,27 @@ WOOD_BOXES = tuple(("%s wood box" % tier).strip() for tier in (
 
 TREES = sorted(TREES,key=lambda row:row[1])
 METHODS = [f"{r[0]} · Level {r[1]}" for r in TREES]
+PLACES = (
+    ('Draynor Village', (3105, 3250, 0), ('Tree', 'Oak', 'Willow')),
+    ('Lumbridge', (3222, 3218, 0), ('Tree', 'Oak', 'Willow', 'Yew')),
+    ("Seers' Village", (2725, 3485, 0), ('Tree', 'Oak', 'Willow', 'Maple', 'Yew')),
+    ('Catherby', (2808, 3440, 0), ('Tree', 'Oak', 'Willow', 'Yew')),
+    ('Karamja', (2899, 3153, 0), ('Teak', 'Mahogany')),
+    ('Menaphos Imperial District', (3186, 2719, 0), ('Acadia',)),
+    ('Daemonheim Island (30 Dung)', (3500, 3625, 0), ('Willow', 'Maple')),
+    ('South of Cairn Isle', (2779, 2948, 0), ('Mahogany',)),
+    ("Crwys (Plague's End)", (2246, 3361, 0), ('Magic',)),
+    ("Dalia's nursery (grown)", (4197, 3200, 0), ('Eternal magic',)),
+    ('Ivy wall on site', None, ('Choking ivy',)),
+    ('Fenmoor on site', None, ('Petrified roots',)),
+)
+LOCATIONS = ("Current spot · all methods",)+tuple(row[0] for row in PLACES)
+
+
+def choices_for(place):
+    return [i for i,row in enumerate(TREES) if not place or row[0] in PLACES[place-1][2]]
+
+
 OPTION = "Mark bank"
 HINT = "Open a nearby bank and mark it for return trips."
 
@@ -85,7 +106,7 @@ def colour(hexcode):
     return int.from_bytes(bytes.fromhex(hexcode), "little")
 
 
-WIDTH, HEIGHT = 460, 670
+WIDTH, HEIGHT = 460, 710
 BG, TEXT, MUTED, CARD, ACTIVE, GREEN, GOLD = map(
     colour, ("101A23", "EFF6FA", "B5C9D4", "1D2D3C", "19494B", "75E3C3", "FFD184"))
 TOGGLE_RECT = (18, 409, 442, 450)
@@ -310,7 +331,7 @@ class ControlWindow:
         def font_of(key):
             height, weight = {"small": (-12, 400), "label": (-11, 700),
                               "body": (-14, 400), "bold": (-14, 700),
-                              "big": (-19, 700)}[key]
+                              "big": (-21, 700)}[key]
             if key not in fonts:       # 5 = ClearType
                 fonts[key] = gdi32.CreateFontW(height, 0, 0, 0, weight, 0, 0, 0,
                                                1, 0, 0, 5, 0, "Segoe UI")
@@ -335,6 +356,8 @@ class ControlWindow:
             gdi32.SelectObject(dc, old)
         def render(dc):
             data = self.data
+            indices = choices_for(data.get("place",0))
+            choices = [METHODS[i] for i in indices]
             background = gdi32.CreateSolidBrush(BG)
             user32.FillRect(dc, ctypes.byref(wintypes.RECT(0, 0, WIDTH, HEIGHT)), background)
             gdi32.DeleteObject(background)
@@ -366,10 +389,10 @@ class ControlWindow:
                 text(dc,data.get("task_note",""),(19,275,442,308),"body",GOLD)
             else:
                 text(dc,"ACTIVE METHOD" if self.running else "SELECT METHOD",(20,42,320,63),"label",GREEN)
-                text(dc,f"{self.page+1} / {(len(self.choices)+3)//4}",(305,42,438,63),"label",MUTED,2)
-                for i, method in enumerate(self.choices[self.page*4:self.page*4+4]):
+                text(dc,f"{self.page+1} / {(len(choices)+3)//4}",(305,42,438,63),"label",MUTED,2)
+                for i, method in enumerate(choices[self.page*4:self.page*4+4]):
                     top = 72+40*i
-                    selected = i+self.page*4 == self.selected
+                    selected = indices[i+self.page*4] == self.selected
                     box(dc, (18,top,442,top+35), ACTIVE if selected else CARD)
                     text(dc, "●" if selected else "○", (30,top,50,top+35), "bold", GREEN)
                     text(dc, method, (55,top,435,top+35), "body")
@@ -406,8 +429,10 @@ class ControlWindow:
             text(dc,"BANK ROUTE",(18,567,300,585),"label",GREEN)
             mode = data.get("bank_mode",0)
             button(309,442,582,"Mark bank",editing and not mode)
-            for i,line in enumerate(TIPS[mode]):
+            tips = TIPS[mode]
+            for i,line in enumerate(tips):
                 text(dc,line,(18,615+i*21,445,636+i*21),"body",GOLD if i==0 else MUTED)
+            text(dc,"LOCATION",(18,666,118,693),"label",GREEN)
 
         def paint(hwnd):
             """Draw off screen first, then copy in one go (no flicker)."""
@@ -447,6 +472,7 @@ class ControlWindow:
             if message == self._WM_ERASEBKGND:
                 return 1
             if message == self._WM_LBUTTONUP:
+                choices = choices_for(self.data.get("place",0))
                 x, y = lparam & 0xFFFF, (lparam >> 16) & 0xFFFF
                 if inside((328,11,442,43),x,y):
                     self.show_tasks = not self.show_tasks
@@ -481,15 +507,15 @@ class ControlWindow:
                 elif not self.running:
                     if 237 <= y <= 271:
                         if 18 <= x <= 123:
-                            self.page = (self.page-1) % ((len(self.choices)+3)//4)
+                            self.page = (self.page-1) % ((len(choices)+3)//4)
                         elif 337 <= x <= 442:
-                            self.page = (self.page+1) % ((len(self.choices)+3)//4)
+                            self.page = (self.page+1) % ((len(choices)+3)//4)
                         elif 129 <= x <= 331:
                             self.on_select(-1)
                     for i in range(4):
                         index = self.page*4+i
-                        if index < len(self.choices) and inside((18,72+40*i,442,107+40*i),x,y):
-                            self.on_select(index)
+                        if index < len(choices) and inside((18,72+40*i,442,107+40*i),x,y):
+                            self.on_select(choices[index])
                 user32.InvalidateRect(hwnd,None,False)
                 return 0
             elif message == self._WM_CLOSE:
@@ -537,6 +563,7 @@ class ControlWindow:
                 user32.SendMessageW(child,0x143,0,ctypes.addressof(buf))
             user32.SendMessageW(child,0x14E,0,0)
         dropdown(701,"bank_mode",BANKS,18,586,283)
+        dropdown(702,"place",LOCATIONS,117,668,325)
         self.hwnd = window
         self._ready.set()
 
@@ -553,7 +580,7 @@ class Hold(Exception):
     """Wait for the player to correct a specific condition."""
 
 
-@script_manifest(name='Panda-Woodcutting-v2Python', version="1.3", description='Cut trees at a chosen grove with wood box support and selectable banking.', category='Woodcutting')
+@script_manifest(name='Panda-Woodcutting-v2Python', version="1.4", description='Cut trees at a chosen grove with wood box support and selectable banking.', category='Woodcutting')
 class Trainer(BotScript):
     def on_start(self, ctx):
         self.ctx, self.game = ctx, ctx.game
@@ -611,6 +638,15 @@ class Trainer(BotScript):
                     raise Hold("Finish the current bank trip before switching.")
                 self.bank_mode = value
                 self.detail = TIPS[value][0]
+            elif key=="place" and 0<=value<len(LOCATIONS) and self.place!=value:
+                if self.flight or self.remote_bank or getattr(self,"pending",None) or self.route:
+                    raise Hold("Finish the current trip before switching locations.")
+                self.place = value
+                self.window.page = 0
+                self.started = False
+                self.revision += 1
+                self.select_method(choices_for(value)[0])
+                self.detail = "Start at "+LOCATIONS[value] if value else HINT
             elif key=="choose":
                 self.select_method(value)
             elif key=="focus" and 0<=value<len(self.tasks):
@@ -654,7 +690,7 @@ class Trainer(BotScript):
         self.clear_until = 0
         self.method,self.limit_index,self.target_count,self.site_mark,self.bank_tile,self.bank_mode,self.place = self.tasks[0]
         self.window.selected = self.method
-        self.window.page = self.method//4
+        self.window.page = choices_for(self.place).index(self.method)//4
         self.window.task_page = 0
         self.revision += 1
         self.progress = 0
@@ -667,7 +703,7 @@ class Trainer(BotScript):
         if self.in_list:
             self.method,self.limit_index,self.bank_tile,self.bank_mode,self.place = self.manual
             self.window.selected = self.method
-            self.window.page = self.method//4
+            self.window.page = choices_for(self.place).index(self.method)//4
             self.started = self.running = self.in_list = False
             self.flight = self.remote_bank = None
             self.return_remote = False
@@ -708,11 +744,20 @@ class Trainer(BotScript):
     def units(self, method):
         return "XP" if TREES[method][0]=="Choking ivy" else "items"
 
+    def check_site(self,tile):
+        if self.place:
+            name,anchor,methods = PLACES[self.place-1]
+            if self.method not in choices_for(self.place):
+                raise Hold("Choose a method for "+name+".")
+            if anchor and distance(tile,Tile(*anchor))>60:
+                raise Hold("Start at "+name+".")
+
     def make_task(self):
         snap = self.ctx.snapshot()
         me = snap.self_player
         if snap.game_state!=30 or not me.has_tile or me.moving or self.ctx.game.bank().is_open():
             raise Hold("Close the bank and stand still beside the resource.")
+        self.check_site(me.tile)
         if not self.bank_mode and not self.bank_tile:
             raise Hold("Mark a bank before adding a task.")
         if not self.bank_mode and distance(me.tile,self.bank_tile)>250:
@@ -721,6 +766,9 @@ class Trainer(BotScript):
 
     def row_text(self, row):
         method,_,goal,site,bank,mode,place = row
+        if place:
+            label = BANKS[mode] if mode else f"Bank {bank.x}, {bank.y}"
+            return f"{goal} {self.units(method)} · {LOCATIONS[place]} · {label}"
         if mode:
             return f"{goal} {self.units(method)} · {site.x}, {site.y} · {BANKS[mode]}"
         return f"{goal} {self.units(method)} · Site {site.x}, {site.y} · Bank {bank.x}, {bank.y} · Floor {site.plane}"
@@ -764,7 +812,7 @@ class Trainer(BotScript):
     def select_method(self,i):
         if i == -1:
             self.option()
-        elif i != self.method:
+        elif i in choices_for(self.place) and i != self.method:
             self.window.selected = self.method = i
             self.revision += 1
             self.started = False
@@ -1075,6 +1123,8 @@ class Trainer(BotScript):
         return "Re-mark bank" if self.bank_tile else OPTION
 
     def hint(self):
+        if self.place:
+            return "Start beside the resource at "+LOCATIONS[self.place]+"."
         if self.bank_mode:
             return "Start beside the resource. Check your return route."
         return "Bank marked · Start beside the resource." if self.bank_tile else HINT
@@ -1089,6 +1139,7 @@ class Trainer(BotScript):
         if self.bank.is_open():
             raise Hold("Close bank and walk to the resource before Start.")
         self.site = self.site_mark if self.in_list else self.me.tile
+        self.check_site(self.site)
         self.phase = "return" if self.in_list else "work"
         self.final_trip = False
         self.previous = None
