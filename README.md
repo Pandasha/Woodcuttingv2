@@ -1,8 +1,8 @@
 # Panda-Woodcutting-v2Python
 
-Cut trees at a chosen grove with wood box support and local banking.
+Cut trees at a chosen grove with wood box support and selectable banking.
 
-**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.2
+**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.3
 
 > [!IMPORTANT]
 > **A task list takes priority over manual actions.** Leave it empty for manual mode. When the list finishes, the script stops. It won’t start the highlighted manual method.
@@ -17,22 +17,32 @@ Cut trees at a chosen grove with wood box support and local banking.
 ## Quick start · manual mode
 
 1. Bring a hatchet equipped or on your tool belt. Leave free backpack space and enable navigation.
-2. Open a nearby bank, press **Mark bank** and wait for **Bank marked**. Close the bank.
+2. Select **Bank route**. For **Mark Bank**, open a nearby bank, press **Mark bank**, wait for **Bank marked**, then close it.
 3. Walk up to the tree, choose a method with **Previous** or **Next**, select its row and press **Start**.
 
-In manual mode the spot where you press Start becomes the return point. Choose a bank on the same floor with a clear walking route, ideally close by. The script walks both ways and stops if navigation fails. It uses a full bank with a **Bank** option. Deposit boxes and teleport routes aren't supported.
-
-**Action bar** · No bindings required. Your bank and work locations last for this session only. If you skip marking the bank, the script pauses when it needs one.
+In manual mode the spot where you press **Start** becomes the return point. Bank and work locations last for this session only.
 
 ## Optional task list
 
-Use **−10 / −1 / +1 / +10** to set a target of matching resources (Woodcutting XP for choking ivy). Mark the bank first, close it, then stand at the work spot before adding the row. Each row remembers **its own work spot and bank**. To change banks for another row, open the new bank and press **Re-mark bank** before adding it.
+Use **−10 / −1 / +1 / +10** to set a target of matching resources (Woodcutting XP for choking ivy). Choose the bank route and stand at the work spot before adding the row. Each row remembers **its own work spot and bank**.
 
 The task counts matching gains observed in your backpack. Existing items do not count as new gains, but matching items may still be deposited. Avoid moving items or using automatic item transfers during a run. A final action can yield more than the target. Each row includes a final trip to the bank, even for a partly filled backpack.
 
 ### Which bank?
 
-The script walks to the tile recorded by **Mark bank** and opens a nearby full bank. Check the coordinates in the window or on each task row. Pick a clear walking route on the same floor, within 250 tiles. A task list needs a bank marker. Manual mode can start without one and will pause when it needs a bank.
+For **Mark Bank**, save the marker before adding a banking task. Manual mode pauses when it needs a missing marker.
+
+Select **Bank route** before **Start** or **Add task**. Each task remembers its own selection. The default is **Mark Bank**.
+
+| Route | Setup |
+| --- | --- |
+| Mark Bank | Open a nearby full bank, click **Mark bank**, then close it. Choose a clear walk on the same floor within 250 tiles. |
+| War's Retreat | Unlock War's Retreat Teleport and place it on a visible action bar. |
+| House Teleport | Put House Teleport on a visible action bar. The script uses **Outside**. Your portal needs a nearby full bank. |
+| Archaeology Journal Teleport | Put the journal on a visible action bar and **carry it in your backpack or equip it**. If the button cannot be identified, use the active main bar. |
+| Burthorpe Lodestone Teleport | Unlock the Burthorpe lodestone. No action bar required. |
+
+The script looks for a full bank after landing. It skips deposit boxes. Enable navigation for the return trip. Remote returns can use unlocked lodestones and walking. Some islands, instances and restricted areas need manual travel. Use a local bank there. If a trip pauses, check your location, supplies and the message before pressing **Resume**.
 
 ### Wood boxes
 

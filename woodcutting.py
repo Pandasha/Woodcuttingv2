@@ -16,6 +16,20 @@ from botwithus.api.interact import interact
 from botwithus.api.banking import TransferAmount, WithdrawMode
 from botwithus.core.walk import moves_mask
 
+from botwithus.api import ComponentQuery, Lodestone, Npcs
+
+BANKS = ("Mark Bank", "War's Retreat", "House Teleport", "Archaeology Journal Teleport",
+         "Burthorpe Lodestone Teleport")
+TIPS = (
+    ("Open a local bank and click Mark bank.", "Choose a clear walking route back to work."),
+    ("Place War's Retreat Teleport on a visible action bar.", "Unlock the teleport before using this route."),
+    ("Place House Teleport on a visible action bar.", "Uses Outside. A full bank must be near your portal."),
+    ("Place the Archaeology journal on a visible action bar.", "Carry the journal in your backpack or equip it."),
+    ("Unlock the Burthorpe lodestone.", "Uses the bank chest. No action bar required."),
+)
+LANDINGS = {1:(Tile(3295,10130,0),16), 3:(Tile(3340,3375,0),40), 4:(Tile(2899,3544,0),18)}
+RETURN_MOVES = moves_mask(4,5,7,8,9,10,11,12)  # allow lodestones on the way back
+
 ON_FOOT = moves_mask(*range(4, 13))
 HZ_MAX_STEP_S = 5.0
 
@@ -31,7 +45,7 @@ def name_of(item):
 TITLE = 'Panda-Woodcutting-v2Python'
 CATEGORY = 'Woodcutting'
 SKILL = Skill.WOODCUTTING
-DESCRIPTION = 'Cut trees at a chosen grove with wood box support and local banking.'
+DESCRIPTION = 'Cut trees at a chosen grove with wood box support and selectable banking.'
 
 from botwithus.api.banking import BACKPACK_COMPONENT, COMPONENT_REFS
 TREES = (
@@ -71,7 +85,7 @@ def colour(hexcode):
     return int.from_bytes(bytes.fromhex(hexcode), "little")
 
 
-WIDTH, HEIGHT = 460, 580
+WIDTH, HEIGHT = 460, 670
 BG, TEXT, MUTED, CARD, ACTIVE, GREEN, GOLD = map(
     colour, ("101A23", "EFF6FA", "B5C9D4", "1D2D3C", "19494B", "75E3C3", "FFD184"))
 TOGGLE_RECT = (18, 409, 442, 450)
@@ -200,6 +214,7 @@ class ControlWindow:
         if not self.hwnd or (data == self.data and running == self.running):
             return
         self.data, self.running = data, running
+        self._user32.PostMessageW(self.hwnd,0x8002,0,0)
         self._user32.InvalidateRect(self.hwnd, None, False)
 
     def close(self) -> None:
@@ -282,6 +297,7 @@ class ControlWindow:
                 wintypes.WPARAM, wintypes.LPARAM)
         declare(user32.PostMessageW, wintypes.BOOL, wintypes.HWND, wintypes.UINT,
                 wintypes.WPARAM, wintypes.LPARAM)
+        declare(user32.EnableWindow, wintypes.BOOL, wintypes.HWND, wintypes.BOOL)
         declare(user32.DestroyWindow, wintypes.BOOL, wintypes.HWND)
         declare(user32.PostQuitMessage, None, ctypes.c_int)
         declare(user32.GetMessageW, wintypes.BOOL, ctypes.POINTER(wintypes.MSG),
@@ -387,6 +403,12 @@ class ControlWindow:
                     text(dc,data.get("draft",""),(19,531,300,564),"body",TEXT)
                 button(309,442,531,"Add task",editing)
 
+            text(dc,"BANK ROUTE",(18,567,300,585),"label",GREEN)
+            mode = data.get("bank_mode",0)
+            button(309,442,582,"Mark bank",editing and not mode)
+            for i,line in enumerate(TIPS[mode]):
+                text(dc,line,(18,615+i*21,445,636+i*21),"body",GOLD if i==0 else MUTED)
+
         def paint(hwnd):
             """Draw off screen first, then copy in one go (no flicker)."""
             info = PAINTSTRUCT()
@@ -409,6 +431,16 @@ class ControlWindow:
             return rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
 
         def wndproc(hwnd, message, wparam, lparam):
+            if message==0x8002:
+                for ident,(combo,key) in self.combos.items():
+                    user32.EnableWindow(combo,self.data.get("editable",True))
+                    user32.SendMessageW(combo,0x14E,self.data.get(key,0),0)
+                return 0
+            if message==0x111 and wparam>>16==1 and (wparam&65535) in getattr(self,"combos",{}):
+                combo,key = self.combos[wparam&65535]
+                if self.data.get("editable",True):
+                    self.on_select((key,user32.SendMessageW(combo,0x147,0,0)))
+                return 0
             if message == self._WM_PAINT:
                 paint(hwnd)
                 return 0
@@ -421,6 +453,9 @@ class ControlWindow:
                     self.task_page = self.data.get("focus",0)//4
                 elif inside(TOGGLE_RECT, x, y):
                     self.on_toggle()
+                elif inside((309,582,442,614),x,y):
+                    if self.data.get("editable",True) and not self.data.get("bank_mode"):
+                        self.on_select("mark")
                 elif self.show_tasks:
                     if 237<=y<=269:
                         for k,cmd in enumerate(("prev","up","down","remove","next")):
@@ -483,12 +518,25 @@ class ControlWindow:
         style = 0x10CA0000 | 0x02000000
         outer = wintypes.RECT(0, 0, WIDTH, HEIGHT)
         user32.AdjustWindowRectEx(ctypes.byref(outer), style, False, 0x8)
-        window = user32.CreateWindowExW(0x8, name, TITLE, style, 60, 60,
+        window = user32.CreateWindowExW(0x8, name, TITLE, style, 60, 8,
                                         outer.right - outer.left,
                                         outer.bottom - outer.top,
                                         None, None, instance, None)        # 0x8 = topmost
         if not window:
             raise ctypes.WinError(ctypes.get_last_error())
+        self.combos = {}
+        def dropdown(ident,key,labels,x,y,width):
+            child = user32.CreateWindowExW(0,"COMBOBOX",None,0x50210003,x,y,width,255,
+                                           window,ident,instance,None)
+            if not child:
+                raise ctypes.WinError(ctypes.get_last_error())
+            self.combos[ident] = child,key
+            user32.SendMessageW(child,0x30,font_of("body"),1)
+            for label in labels:
+                buf = ctypes.create_unicode_buffer(label)
+                user32.SendMessageW(child,0x143,0,ctypes.addressof(buf))
+            user32.SendMessageW(child,0x14E,0,0)
+        dropdown(701,"bank_mode",BANKS,18,586,283)
         self.hwnd = window
         self._ready.set()
 
@@ -505,7 +553,7 @@ class Hold(Exception):
     """Wait for the player to correct a specific condition."""
 
 
-@script_manifest(name='Panda-Woodcutting-v2Python', version="1.2", description='Cut trees at a chosen grove with wood box support and local banking.', category='Woodcutting')
+@script_manifest(name='Panda-Woodcutting-v2Python', version="1.3", description='Cut trees at a chosen grove with wood box support and selectable banking.', category='Woodcutting')
 class Trainer(BotScript):
     def on_start(self, ctx):
         self.ctx, self.game = ctx, ctx.game
@@ -521,6 +569,9 @@ class Trainer(BotScript):
         self.clear_until = self.focus = self.progress = 0
         self.loaded = -1
         self.bank_tile = self.route = None
+        self.bank_mode = self.place = 0
+        self.flight = self.remote_bank = None
+        self.return_remote = False
         self.started = False
         self.last = time.monotonic()
         self.until = self.elapsed = self.xp = self.errors = 0
@@ -550,9 +601,17 @@ class Trainer(BotScript):
         if self.in_list:
             self.detail = "Resume this list or clear it to edit."
             return
+        if cmd=="mark" and not self.bank_mode:
+            self.mark = True
+            return
         if isinstance(cmd,tuple):
             key,value = cmd
-            if key=="choose":
+            if key=="bank_mode" and 0<=value<len(BANKS):
+                if self.flight or self.remote_bank or getattr(self,"pending",None) or self.route:
+                    raise Hold("Finish the current bank trip before switching.")
+                self.bank_mode = value
+                self.detail = TIPS[value][0]
+            elif key=="choose":
                 self.select_method(value)
             elif key=="focus" and 0<=value<len(self.tasks):
                 self.focus = value
@@ -564,9 +623,9 @@ class Trainer(BotScript):
                 raise Hold("Wait for the bank marker before adding a task.")
             if len(self.tasks)>=25:
                 raise Hold("List full. Remove a row before adding another.")
-            if self.started and (self.pending or self.route or self.cancel_due):
+            if self.started and (self.pending or self.route or self.cancel_due or self.flight or self.remote_bank):
                 raise Hold("Finish the current action before adding tasks.")
-            task = self.make_task()
+            task = self.make_task()+(self.bank_mode,self.place)
             self.tasks.append(task)
             self.focus = len(self.tasks)-1
             self.status = f"Task {len(self.tasks)} added"
@@ -588,12 +647,12 @@ class Trainer(BotScript):
 
     def activate(self):
         if not self.in_list:
-            self.manual = self.method,self.limit_index,self.bank_tile
+            self.manual = self.method,self.limit_index,self.bank_tile,self.bank_mode,self.place
             self.list_size = len(self.tasks)
             self.in_list = True
         self.focus = 0
         self.clear_until = 0
-        self.method,self.limit_index,self.target_count,self.site_mark,self.bank_tile = self.tasks[0]
+        self.method,self.limit_index,self.target_count,self.site_mark,self.bank_tile,self.bank_mode,self.place = self.tasks[0]
         self.window.selected = self.method
         self.window.page = self.method//4
         self.window.task_page = 0
@@ -606,10 +665,12 @@ class Trainer(BotScript):
 
     def end_list(self, status):
         if self.in_list:
-            self.method,self.limit_index,self.bank_tile = self.manual
+            self.method,self.limit_index,self.bank_tile,self.bank_mode,self.place = self.manual
             self.window.selected = self.method
             self.window.page = self.method//4
             self.started = self.running = self.in_list = False
+            self.flight = self.remote_bank = None
+            self.return_remote = False
             self.revision += 1
             self.cancel_due = True
         self.focus = self.clear_until = 0
@@ -635,9 +696,14 @@ class Trainer(BotScript):
         if first:
             priority = ("List takes priority · "+progress if self.in_list else "Task list takes priority over manual actions.")
         note = ("Pause to clear the list." if self.running else "Clear the list to return to manual mode.") if self.in_list else "Select a row to move or remove it."
-        return dict(rows=rows,focus=self.focus,priority=priority,editable=not (self.in_list or self.running),
+        setup = self.setup_display()
+        if self.bank_mode:
+            setup["bank"] = "Bank · "+BANKS[self.bank_mode]
+        if first and not self.in_list:
+            setup["bank"] = "First task · "+self.row_text(first)
+        return dict(bank_mode=self.bank_mode,place=self.place,rows=rows,focus=self.focus,priority=priority,editable=not (self.in_list or self.running),
                     task_note=note,progress=progress,clear="Confirm clear" if self.clear_until>time.monotonic() else "Clear list",
-                    **self.setup_display())
+                    **setup)
 
     def units(self, method):
         return "XP" if TREES[method][0]=="Choking ivy" else "items"
@@ -647,14 +713,16 @@ class Trainer(BotScript):
         me = snap.self_player
         if snap.game_state!=30 or not me.has_tile or me.moving or self.ctx.game.bank().is_open():
             raise Hold("Close the bank and stand still beside the resource.")
-        if not self.bank_tile:
+        if not self.bank_mode and not self.bank_tile:
             raise Hold("Mark a bank before adding a task.")
-        if distance(me.tile,self.bank_tile)>250:
+        if not self.bank_mode and distance(me.tile,self.bank_tile)>250:
             raise Hold("Mark a closer bank on the same floor.")
         return self.method,0,self.quantity,me.tile,self.bank_tile
 
     def row_text(self, row):
-        method,_,goal,site,bank = row
+        method,_,goal,site,bank,mode,place = row
+        if mode:
+            return f"{goal} {self.units(method)} · {site.x}, {site.y} · {BANKS[mode]}"
         return f"{goal} {self.units(method)} · Site {site.x}, {site.y} · Bank {bank.x}, {bank.y} · Floor {site.plane}"
 
     def setup_display(self):
@@ -773,20 +841,118 @@ class Trainer(BotScript):
         self.ctx.log.info("%s: %s", TITLE, text)
         return True
 
-    def _walk(self, tile, radius=3):
+    def bar_button(self):
+        mode = self.bank_mode
+        if mode == 1 and self.game.varbit(45680) != 1:
+            raise Hold("Unlock War's Retreat Teleport first.")
+        if mode == 3:
+            if not (self.pack.count(49429) or self.game.equipment().view().count(49429)):
+                raise Hold("Carry or equip your Archaeology journal.")
+            for held in self.game.action_bar().slots():
+                if getattr(held,"item_id",None) == 49429 and self.snap.is_interface_open(1430):
+                    comp = 66+13*(held.slot-1)
+                    for op in self.game.component_ops(1430,comp).ops:
+                        if op.name.strip().casefold()=="teleport":
+                            return component_click(1430,comp,option=op.op,sub_slot=-1)
+        for iface in (1672,1671,1670,1673,1430):
+            if not self.snap.is_interface_open(iface):
+                continue
+            for node in ComponentQuery(self.game,iface).visible().all():
+                if mode==1 and node.sprite_id!=35042:
+                    continue
+                if mode==3 and getattr(node,"item_id",None)!=49429:
+                    continue
+                for op in node.ops().ops:
+                    label = re.sub("<[^>]+>","",op.name).strip().lower()
+                    if label in {1:("cast","cast war's retreat teleport"),2:("outside","teleport outside","teleport: outside"),
+                                 3:("teleport",)}[mode]:
+                        return component_click(iface,node.comp,option=op.op,sub_slot=node.sub)
+        raise Hold("Check the selected teleport on your active action bar.")
+
+    def approach_bank(self):
+        mode = self.bank_mode
+        here = self.me.tile
+        if self.bank.is_open():
+            if self.remote_bank and distance(here,self.remote_bank)<=5:
+                self.flight = None
+                return True
+            raise Hold("Close this bank first. Selected arrival unconfirmed.")
+        state,start,end = self.flight or ("start",here,self.now+35)
+        if self.now>=end:
+            self.flight = self.remote_bank = None
+            raise Hold("Bank trip timed out. Check location and resume.")
+        self.detail = BANKS[mode]+" · "+state
+        if self.me.animation_id != -1:
+            self.wait("Waiting for teleport or activity to finish.",40)
+            return False
+        if state=="opening":
+            return False
+        if state in ("start","map"):
+            if mode==4:
+                net = self.game.lodestones()
+                stone = Lodestone.BURTHORPE
+                if not net.is_unlocked(stone):
+                    raise Hold("Unlock the Burthorpe lodestone first.")
+                if not net.is_open():
+                    if state=="start" and self.action("Opening lodestones",net.open):
+                        self.flight = "map",here,self.now+12
+                    return False
+                click = component_click(*stone.button_ref.component(),option=1)
+            else:
+                click = self.bar_button()
+            if self.action(BANKS[mode],lambda:self.game.queue_action(click)):
+                self.flight = "landing",here,self.now+35
+                self.remote_bank = None
+            return False
+        if state=="landing":
+            if mode==2:
+                if distance(here,start)<12:
+                    return False
+            else:
+                goal,radius = LANDINGS[mode]
+                if distance(here,goal)>radius:
+                    return False
+            self.flight = "finding bank",here,self.now+45
+            return False
+        if distance(here,start)>44:
+            self.flight = None
+            raise Hold("Left the arrival area. Check your bank route.")
+        for query in (SceneObjects,Npcs):
+            nearby = query(self.snap).on_plane(start.plane).within(start,40).all()
+            for obj in sorted(nearby,key=lambda o:distance(here,o.tile)):
+                if getattr(obj,"hidden",False) or getattr(obj,"deleted",False):
+                    continue
+                name = (self.defs.name(obj) or "").lower()
+                if "bank" not in name or "deposit" in name:
+                    continue
+                verb = "Bank" if self.defs.has_option(obj,"Bank") else "Use"
+                if verb=="Use" and (name not in ("bank chest","bank booth") or not self.defs.has_option(obj,verb)):
+                    continue
+                if distance(here,obj.tile)>5:
+                    if self._walk(obj.tile,2) is False:
+                        self.flight = None
+                        raise Hold("No accessible bank. Check route.")
+                elif self.action("Opening "+name,lambda:interact(self.game,obj,verb,self.defs)):
+                    self.remote_bank = obj.tile
+                    self.flight = "opening",start,self.now+14
+                return False
+        self.detail = "Looking for a full bank near arrival."
+        return False
+
+    def _walk(self, tile, radius=3, returning=False):
         if distance(self.me.tile, tile) <= radius:
             return True
         if self.route:
             return None
         nav = self.ctx.navigation
-        if not nav or not nav.has_progress or distance(self.me.tile,tile)>250:
+        if not nav or not nav.has_progress or (not returning and distance(self.me.tile,tile)>250):
             return False
         if self.last_goal != tile:
             self.last_goal, self.tries = tile, 0
         if self.tries >= 3:
             self.tries = 0
             return False
-        if self.action("Walking", lambda: nav.start(tile,radius=radius,disabled_moves=ON_FOOT)):
+        if self.action("Walking", lambda: nav.start(tile,radius=radius,disabled_moves=RETURN_MOVES if returning else ON_FOOT)):
             self.route = tile,radius,self.now+130
             self.tries += 1
         return None
@@ -843,6 +1009,7 @@ class Trainer(BotScript):
                 self.last_goal = self.pending = self.waiting = None
                 self.tries = self.elapsed = self.xp = 0
                 self.last_xp = stat.experience
+                self.flight = self.remote_bank = None
                 self.reset()
                 self.loaded = revision
             if self.cancel_due or not self.running or self.loaded != self.revision:
@@ -899,12 +1066,17 @@ class Trainer(BotScript):
         return 350
 
     def option(self):
-        self.mark = True
+        if not self.bank_mode:
+            self.mark = True
 
     def option_label(self):
+        if self.bank_mode:
+            return "Bank route below"
         return "Re-mark bank" if self.bank_tile else OPTION
 
     def hint(self):
+        if self.bank_mode:
+            return "Start beside the resource. Check your return route."
         return "Bank marked · Start beside the resource." if self.bank_tile else HINT
 
     def count(self):
@@ -940,7 +1112,9 @@ class Trainer(BotScript):
         if self.in_list and self.final_trip:
             self.phase = "bank"
         if self.bank.is_open():
-            if self.in_list and distance(self.me.tile,self.bank_tile)>4:
+            if self.bank_mode:
+                self.approach_bank()
+            elif self.in_list and distance(self.me.tile,self.bank_tile)>4:
                 raise Hold("Close this bank. Return to the marked bank.")
             if self.phase != "bank":
                 return self.wait("Close the bank and start beside the resource.")
@@ -955,6 +1129,8 @@ class Trainer(BotScript):
                 return self.gather()
             return
         if self.phase == "bank":
+            if self.bank_mode:
+                return self.approach_bank()
             if not self.bank_tile:
                 raise Hold("Open a bank and press Mark bank, then Resume.")
             if distance(self.me.tile,self.bank_tile)>2:
@@ -962,7 +1138,11 @@ class Trainer(BotScript):
             return self.action("Opening bank",self.bank.open,("open",))
         if self.phase == "return":
             if distance(self.me.tile,self.site)>3:
-                return self.go(self.site,3,"Returning to site")
+                if self._walk(self.site,3,self.return_remote or bool(self.bank_mode)) is False:
+                    raise Hold("Check navigation or return to the site and resume.")
+                self.detail = "Returning to site"
+                return
+            self.return_remote = False
             self.phase = "work"
             self.previous = self.task_amount()
             self.gain = self.now
@@ -1034,6 +1214,8 @@ class Trainer(BotScript):
             ok = not self.bank.is_open()
             if ok:
                 self.phase = "return"
+                self.return_remote = bool(self.bank_mode)
+                self.remote_bank = None
                 self.box_full = False
                 self.trips += 1
                 if self.in_list and self.final_trip:
