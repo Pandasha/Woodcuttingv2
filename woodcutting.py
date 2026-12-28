@@ -28,7 +28,7 @@ def name_of(item):
     return (item_name(item.item_id) or "").casefold().strip()
 
 
-TITLE = 'Woodcutting'
+TITLE = 'Panda-Woodcutting-v2Python'
 CATEGORY = 'Woodcutting'
 SKILL = Skill.WOODCUTTING
 DESCRIPTION = 'Cut trees at a chosen grove with wood box support and local banking.'
@@ -294,7 +294,7 @@ class ControlWindow:
         def font_of(key):
             height, weight = {"small": (-12, 400), "label": (-11, 700),
                               "body": (-14, 400), "bold": (-14, 700),
-                              "big": (-28, 700)}[key]
+                              "big": (-19, 700)}[key]
             if key not in fonts:       # 5 = ClearType
                 fonts[key] = gdi32.CreateFontW(height, 0, 0, 0, weight, 0, 0, 0,
                                                1, 0, 0, 5, 0, "Segoe UI")
@@ -505,7 +505,7 @@ class Hold(Exception):
     """Wait for the player to correct a specific condition."""
 
 
-@script_manifest(name='Woodcutting', version="1.1", description='Cut trees at a chosen grove with wood box support and local banking.', category='Woodcutting')
+@script_manifest(name='Panda-Woodcutting-v2Python', version="1.2", description='Cut trees at a chosen grove with wood box support and local banking.', category='Woodcutting')
 class Trainer(BotScript):
     def on_start(self, ctx):
         self.ctx, self.game = ctx, ctx.game

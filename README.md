@@ -1,8 +1,8 @@
-# Woodcutting
+# Panda-Woodcutting-v2Python
 
 Cut trees at a chosen grove with wood box support and local banking.
 
-**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.1
+**[Download woodcutting.py](woodcutting.py?raw=true)** · BotWithUs V2 · Windows · v1.2
 
 > [!IMPORTANT]
 > **A task list takes priority over manual actions.** Leave it empty for manual mode. When the list finishes, the script stops. It won’t start the highlighted manual method.
@@ -12,7 +12,7 @@ Cut trees at a chosen grove with wood box support and local banking.
 1. Download the Python file above. If the browser displays code, use **Ctrl+S** and save it as `woodcutting.py`.
 2. Press **Win+R**, paste `%USERPROFILE%\.botwithus\scripts\python` and press **Enter**.
 3. Copy the file into that folder. Check that the filename ends in `.py`.
-4. Launch **Woodcutting** from the BotWithUs V2 script list. The window opens paused.
+4. Launch **Panda-Woodcutting-v2Python** from the BotWithUs V2 script list. The window opens paused.
 
 ## Quick start · manual mode
 
