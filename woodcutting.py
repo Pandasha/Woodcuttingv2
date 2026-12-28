@@ -71,7 +71,7 @@ def colour(hexcode):
     return int.from_bytes(bytes.fromhex(hexcode), "little")
 
 
-WIDTH, HEIGHT = 460, 466
+WIDTH, HEIGHT = 460, 580
 BG, TEXT, MUTED, CARD, ACTIVE, GREEN, GOLD = map(
     colour, ("101A23", "EFF6FA", "B5C9D4", "1D2D3C", "19494B", "75E3C3", "FFD184"))
 TOGGLE_RECT = (18, 409, 442, 450)
@@ -174,6 +174,8 @@ class ControlWindow:
     _WM_PAINT, _WM_ERASEBKGND, _WM_LBUTTONUP = 0x000F, 0x0014, 0x0202
 
     def __init__(self, on_toggle, on_stop, choices, on_select, selected=-1) -> None:
+        self.show_tasks = False
+        self.task_page = 0
         self.choices = choices
         self.page = 0
         self.selected = selected
@@ -321,22 +323,43 @@ class ControlWindow:
             user32.FillRect(dc, ctypes.byref(wintypes.RECT(0, 0, WIDTH, HEIGHT)), background)
             gdi32.DeleteObject(background)
             gdi32.SetBkMode(dc, 1)
-            text(dc, TITLE, (18, 8, 440, 46), "big")
-            text(dc, "SELECT METHOD" if not self.running else "ACTIVE METHOD",
-                 (20, 42, 320, 63), "label", GREEN)
-            text(dc, f"{self.page+1} / {(len(self.choices)+3)//4}", (305,42,438,63), "label", MUTED, 2)
-            for i, method in enumerate(self.choices[self.page*4:self.page*4+4]):
-                top = 72+40*i
-                selected = i+self.page*4 == self.selected
-                box(dc, (18,top,442,top+35), ACTIVE if selected else CARD)
-                text(dc, "●" if selected else "○", (30,top,50,top+35), "bold", GREEN)
-                text(dc, method, (55,top,435,top+35), "body")
-            for i,label in enumerate(("Previous",data.get("option",OPTION),"Next")):
-                x = (18,129,337)[i]
-                right = (123,331,442)[i]
-                box(dc, (x,237,right,271), CARD)
-                text(dc, label, (x,237,right,271), "body", MUTED if self.running else GREEN, 1)
-            text(dc, data.get("hint",HINT), (19,275,442,308), "body", GOLD)
+            text(dc, TITLE, (18, 8, 320, 46), "big")
+            rows = data.get("rows", ())
+            tasks = self.show_tasks
+            def button(left, right, y, label, active=True):
+                rect = (left,y,right,y+32)
+                box(dc, rect, ACTIVE if active else CARD)
+                text(dc,label,rect,"body",GREEN if active else MUTED,1)
+            button(328,442,11,"Methods" if tasks else f"Tasks ({len(rows)})")
+            if tasks:
+                focus = data.get("focus",0)
+                pages = max(1,(len(rows)+3)//4)
+                self.task_page = min(self.task_page,pages-1)
+                text(dc,"TASK LIST   /   THIS SESSION",(20,42,320,63),"label",GREEN)
+                text(dc,f"{self.task_page+1} / {pages}",(305,42,438,63),"label",MUTED,2)
+                if not rows:
+                    text(dc,"No tasks yet. Pick a method, then press Add task.",(20,108,440,165),"body",MUTED,1)
+                for i,(name,goal) in enumerate(rows[self.task_page*4:self.task_page*4+4]):
+                    k = i+self.task_page*4
+                    top = 72+40*i
+                    box(dc,(18,top,442,top+36),ACTIVE if k==focus else CARD)
+                    text(dc,f"{k+1}. {name}",(28,top,434,top+19),"body",TEXT)
+                    text(dc,goal,(28,top+18,434,top+35),"small",GREEN if k==0 else MUTED)
+                for i,label in enumerate(("Prev","Up","Down","Remove","Next")):
+                    button(18+i*86,98+i*86,237,label,i in (0,4) or data.get("editable",False))
+                text(dc,data.get("task_note",""),(19,275,442,308),"body",GOLD)
+            else:
+                text(dc,"ACTIVE METHOD" if self.running else "SELECT METHOD",(20,42,320,63),"label",GREEN)
+                text(dc,f"{self.page+1} / {(len(self.choices)+3)//4}",(305,42,438,63),"label",MUTED,2)
+                for i, method in enumerate(self.choices[self.page*4:self.page*4+4]):
+                    top = 72+40*i
+                    selected = i+self.page*4 == self.selected
+                    box(dc, (18,top,442,top+35), ACTIVE if selected else CARD)
+                    text(dc, "●" if selected else "○", (30,top,50,top+35), "bold", GREEN)
+                    text(dc, method, (55,top,435,top+35), "body")
+                for i,label in enumerate(("Previous",data.get("option",OPTION),"Next")):
+                    button((18,129,337)[i],(123,331,442)[i],237,label,data.get("editable",True))
+                text(dc, data.get("hint",HINT), (19,275,442,308), "body", GOLD)
             box(dc, (18, 316, 442, 397), CARD)
             text(dc, data.get("status", "Select a method and press Start"),
                  (29, 320, 433, 346), "bold", GREEN if self.running else GOLD)
@@ -346,6 +369,23 @@ class ControlWindow:
             box(dc, TOGGLE_RECT, GOLD if self.running else GREEN)
             text(dc, "Pause" if self.running else data.get("button", "Start"),
                  TOGGLE_RECT, "bold", BG, 1)
+
+            text(dc,data.get("priority","Task lists take priority over manual actions."),
+                 (19,456,442,478),"bold",GOLD if rows else MUTED)
+            text(dc,data.get("bank",""),(19,478,442,500),"body",TEXT)
+            text(dc,data.get("storage",""),(19,500,442,522),"small",MUTED)
+            editing = data.get("editable",True)
+            if tasks:
+                text(dc,data.get("progress",""),(20,531,287,564),"body",GREEN)
+                button(292,442,531,data.get("clear","Clear list"),bool(rows) and not self.running)
+            else:
+                if data.get("adjust"):
+                    for left,right,label in ((18,65,"−10"),(70,107,"−1"),(212,249,"+1"),(254,301,"+10")):
+                        button(left,right,531,label,editing)
+                    text(dc,data["adjust"],(108,531,211,564),"body",TEXT,1)
+                else:
+                    text(dc,data.get("draft",""),(19,531,300,564),"body",TEXT)
+                button(309,442,531,"Add task",editing)
 
         def paint(hwnd):
             """Draw off screen first, then copy in one go (no flicker)."""
@@ -376,8 +416,33 @@ class ControlWindow:
                 return 1
             if message == self._WM_LBUTTONUP:
                 x, y = lparam & 0xFFFF, (lparam >> 16) & 0xFFFF
-                if inside(TOGGLE_RECT, x, y):
+                if inside((328,11,442,43),x,y):
+                    self.show_tasks = not self.show_tasks
+                    self.task_page = self.data.get("focus",0)//4
+                elif inside(TOGGLE_RECT, x, y):
                     self.on_toggle()
+                elif self.show_tasks:
+                    if 237<=y<=269:
+                        for k,cmd in enumerate(("prev","up","down","remove","next")):
+                            if 18+86*k<=x<=98+86*k:
+                                if cmd in ("prev","next"):
+                                    n = max(1,(len(self.data.get("rows",()))+3)//4)
+                                    self.task_page = (self.task_page+(1 if cmd=="next" else -1))%n
+                                else:
+                                    self.on_select(cmd)
+                    elif inside((292,531,442,563),x,y):
+                        self.on_select("clear")
+                    else:
+                        for i in range(4):
+                            if inside((18,72+40*i,442,108+40*i),x,y):
+                                self.on_select(("focus",self.task_page*4+i))
+                elif not self.running and 531<=y<=563:
+                    if 309<=x<=442:
+                        self.on_select("add")
+                    elif self.data.get("adjust"):
+                        for left,right,delta in ((18,65,-10),(70,107,-1),(212,249,1),(254,301,10)):
+                            if left<=x<=right:
+                                self.on_select(("quantity",delta))
                 elif not self.running:
                     if 237 <= y <= 271:
                         if 18 <= x <= 123:
@@ -440,7 +505,7 @@ class Hold(Exception):
     """Wait for the player to correct a specific condition."""
 
 
-@script_manifest(name='Woodcutting', version="1.0", description='Cut trees at a chosen grove with wood box support and local banking.', category='Woodcutting')
+@script_manifest(name='Woodcutting', version="1.1", description='Cut trees at a chosen grove with wood box support and local banking.', category='Woodcutting')
 class Trainer(BotScript):
     def on_start(self, ctx):
         self.ctx, self.game = ctx, ctx.game
@@ -449,6 +514,11 @@ class Trainer(BotScript):
         self.timer.enabled = True
         self.running = self.closed = self.mark = self.cancel_due = False
         self.method = self.revision = self.limit_index = 0
+        self.tasks = []
+        self.commands = deque()
+        self.in_list = False
+        self.quantity = 10
+        self.clear_until = self.focus = self.progress = 0
         self.loaded = -1
         self.bank_tile = self.route = None
         self.started = False
@@ -461,9 +531,169 @@ class Trainer(BotScript):
             self.closed = True
         self.refresh()
 
+    @staticmethod
+    def coords(tile):
+        return f"{tile.x}, {tile.y} · floor {tile.plane}" if tile else "unmarked"
+
+    def edit_tasks(self, cmd):
+        if self.running or self.closed:
+            return
+        if cmd=="clear" and self.tasks:
+            if self.now>self.clear_until:
+                self.clear_until = self.now+6
+                self.detail = "Click again to discard all remaining tasks."
+                return
+            self.tasks.clear()
+            self.end_list("List cleared")
+            return
+        self.clear_until = 0
+        if self.in_list:
+            self.detail = "Resume this list or clear it to edit."
+            return
+        if isinstance(cmd,tuple):
+            key,value = cmd
+            if key=="choose":
+                self.select_method(value)
+            elif key=="focus" and 0<=value<len(self.tasks):
+                self.focus = value
+            elif key=="quantity":
+                self.quantity = min(99999,max(1,self.quantity+value))
+            return
+        if cmd=="add":
+            if self.mark:
+                raise Hold("Wait for the bank marker before adding a task.")
+            if len(self.tasks)>=25:
+                raise Hold("List full. Remove a row before adding another.")
+            if self.started and (self.pending or self.route or self.cancel_due):
+                raise Hold("Finish the current action before adding tasks.")
+            task = self.make_task()
+            self.tasks.append(task)
+            self.focus = len(self.tasks)-1
+            self.status = f"Task {len(self.tasks)} added"
+            self.detail = "First: "+METHODS[self.tasks[0][0]]
+            return
+        if not self.tasks:
+            return
+        i = self.focus
+        if cmd=="remove":
+            self.tasks.pop(i)
+            self.focus = max(0,min(i,len(self.tasks)-1))
+        elif cmd in ("up","down"):
+            j = i+(1 if cmd=="down" else -1)
+            if 0<=j<len(self.tasks):
+                self.tasks[i],self.tasks[j] = self.tasks[j],self.tasks[i]
+                self.focus = j
+        self.status = "Task list" if self.tasks else "Manual mode"
+        self.detail = self.row_text(self.tasks[0]) if self.tasks else METHODS[self.method]
+
+    def activate(self):
+        if not self.in_list:
+            self.manual = self.method,self.limit_index,self.bank_tile
+            self.list_size = len(self.tasks)
+            self.in_list = True
+        self.focus = 0
+        self.clear_until = 0
+        self.method,self.limit_index,self.target_count,self.site_mark,self.bank_tile = self.tasks[0]
+        self.window.selected = self.method
+        self.window.page = self.method//4
+        self.window.task_page = 0
+        self.revision += 1
+        self.progress = 0
+        self.status = METHODS[self.method]
+        self.detail = "Preparing task"
+        self.ctx.log.info("Task %d/%d: %s · %s",self.list_size-len(self.tasks)+1,
+                          self.list_size,self.status,self.row_text(self.tasks[0]))
+
+    def end_list(self, status):
+        if self.in_list:
+            self.method,self.limit_index,self.bank_tile = self.manual
+            self.window.selected = self.method
+            self.window.page = self.method//4
+            self.started = self.running = self.in_list = False
+            self.revision += 1
+            self.cancel_due = True
+        self.focus = self.clear_until = 0
+        self.window.task_page = 0
+        self.status = status
+        self.detail = "Manual mode · press Start when ready."
+
+    def complete_task(self):
+        self.ctx.log.info("Task complete: %s",METHODS[self.method])
+        self.tasks.pop(0)
+        if self.tasks:
+            self.activate()
+        else:
+            self.end_list("Task list complete")
+
+    def task_display(self):
+        rows = [(METHODS[t[0]], self.row_text(t)) for t in self.tasks]
+        first = self.tasks[0] if self.tasks else None
+        index = self.list_size-len(rows)+1 if self.in_list else 1
+        progress = (f"Task {index}/{self.list_size} · {self.progress}/{self.target_count} {self.units(self.method)}"
+                    if self.in_list else f"{len(rows)} / 25 tasks")
+        priority = "Optional task lists take priority over manual actions."
+        if first:
+            priority = ("List takes priority · "+progress if self.in_list else "Task list takes priority over manual actions.")
+        note = ("Pause to clear the list." if self.running else "Clear the list to return to manual mode.") if self.in_list else "Select a row to move or remove it."
+        return dict(rows=rows,focus=self.focus,priority=priority,editable=not (self.in_list or self.running),
+                    task_note=note,progress=progress,clear="Confirm clear" if self.clear_until>time.monotonic() else "Clear list",
+                    **self.setup_display())
+
+    def units(self, method):
+        return "XP" if TREES[method][0]=="Choking ivy" else "items"
+
+    def make_task(self):
+        snap = self.ctx.snapshot()
+        me = snap.self_player
+        if snap.game_state!=30 or not me.has_tile or me.moving or self.ctx.game.bank().is_open():
+            raise Hold("Close the bank and stand still beside the resource.")
+        if not self.bank_tile:
+            raise Hold("Mark a bank before adding a task.")
+        if distance(me.tile,self.bank_tile)>250:
+            raise Hold("Mark a closer bank on the same floor.")
+        return self.method,0,self.quantity,me.tile,self.bank_tile
+
+    def row_text(self, row):
+        method,_,goal,site,bank = row
+        return f"{goal} {self.units(method)} · Site {site.x}, {site.y} · Bank {bank.x}, {bank.y} · Floor {site.plane}"
+
+    def setup_display(self):
+        bank = ("Bank · marked tile "+self.coords(self.bank_tile) if self.bank_tile else "Bank · none marked. Open a local bank and mark it.")
+        if self.tasks and not self.in_list:
+            bank = "First bank · "+self.coords(self.tasks[0][4])+"   /   Marked · "+self.coords(self.bank_tile)
+        return dict(bank=bank,storage=self.box_note(),adjust=f"{self.target_count if self.in_list else self.quantity} {self.units(self.method)}")
+
+    def task_amount(self):
+        return self.total(self.pack)
+
+    def observe_task(self):
+        if self.phase!="work" or self.bank.is_open():
+            return
+        if self.units(self.method)=="XP":
+            self.progress = self.xp
+        else:
+            current = self.task_amount()
+            if self.previous is not None and distance(self.me.tile,self.site)<=60 and (self.last_click or self.xp):
+                self.progress += max(0,current-self.previous)
+            self.previous = current
+        if self.progress>=self.target_count:
+            self.final_trip = True
+
     def choose(self, i):
         if self.running or self.closed:
             return
+        if self.commands and isinstance(i,int):
+            self.commands.append(("choose",i))
+            return
+        if not isinstance(i,int):
+            self.commands.append(i)
+            return
+        if self.in_list:
+            self.detail = "Resume this list or clear it to edit."
+            return
+        self.select_method(i)
+
+    def select_method(self,i):
         if i == -1:
             self.option()
         elif i != self.method:
@@ -472,9 +702,11 @@ class Trainer(BotScript):
             self.started = False
             self.detail = "Press Start for the new method."
         self.status = METHODS[self.method]
+        if self.tasks and not self.mark:
+            self.detail = "First: " + METHODS[self.tasks[0][0]]
 
     def toggle(self):
-        if self.closed or self.mark:
+        if self.closed or self.mark or self.commands:
             return
         self.running = not self.running
         if not self.running:
@@ -496,7 +728,8 @@ class Trainer(BotScript):
         self.window.update(dict(status=self.status, detail=self.detail,
             hint=self.hint(), option=self.option_label(),
             stats=f"{self.count()}   ·   {self.xp:,} XP   ·   {rate}",
-            button="Resume" if self.started else "Start"), self.running)
+            button=(("Resume list" if self.in_list else "Start list") if self.tasks else
+                    "Resume" if self.started else "Start"), **self.task_display()), self.running)
 
     def _pause(self, reason):
         self.status, self.detail = "Check setup", str(reason)
@@ -580,6 +813,11 @@ class Trainer(BotScript):
             if self.cancel_due:
                 self._cancel_walk()
                 self.cancel_due = False
+            if not self.running and self.commands and not self.mark:
+                self.edit_tasks(self.commands.popleft())
+                return 120
+            if self.running and self.tasks and not self.in_list:
+                self.activate()
             if not self.running and not self.mark:
                 return 300
             self.snap = self.ctx.snapshot()
@@ -617,6 +855,8 @@ class Trainer(BotScript):
                 self.last_xp = stat.experience
                 self.attempts = 0
                 self.gain = self.now
+            if self.in_list:
+                self.observe_task()
             if self.route:
                 self.poll()
                 return 450
@@ -676,14 +916,17 @@ class Trainer(BotScript):
     def reset(self):
         if self.bank.is_open():
             raise Hold("Close bank and walk to the resource before Start.")
-        self.site = self.me.tile
-        self.phase = "work"
+        self.site = self.site_mark if self.in_list else self.me.tile
+        self.phase = "return" if self.in_list else "work"
+        self.final_trip = False
+        self.previous = None
         self.trips = self.attempts = self.boxed = self.last_click = 0
         self.idle = None
         self.gain = self.now
         self.box = None
         self.box_full = False
         self.configure()
+        self.box_label = (item_name(self.box) or "container") if self.box else ""
 
     def total(self, view):
         return sum(i.quantity for i in view.occupied() if name_of(i) in self.loot)
@@ -694,11 +937,15 @@ class Trainer(BotScript):
             raise Hold(f"Requires level {self.minimum}.")
         if self.pending:
             return self.receipt()
+        if self.in_list and self.final_trip:
+            self.phase = "bank"
         if self.bank.is_open():
+            if self.in_list and distance(self.me.tile,self.bank_tile)>4:
+                raise Hold("Close this bank. Return to the marked bank.")
             if self.phase != "bank":
                 return self.wait("Close the bank and start beside the resource.")
             return self.deposit()
-        if self.me.animation_id != -1:
+        if self.me.animation_id != -1 and self.phase=="work":
             self.idle = None
             self.detail = "Working · watching for XP"
             if self.now-self.gain > 125 and self.last_click:
@@ -717,6 +964,7 @@ class Trainer(BotScript):
             if distance(self.me.tile,self.site)>3:
                 return self.go(self.site,3,"Returning to site")
             self.phase = "work"
+            self.previous = self.task_amount()
             self.gain = self.now
             self.idle = None
         if distance(self.me.tile,self.site)>60:
@@ -788,6 +1036,9 @@ class Trainer(BotScript):
                 self.phase = "return"
                 self.box_full = False
                 self.trips += 1
+                if self.in_list and self.final_trip:
+                    self.pending = None
+                    return self.complete_task()
         elif kind == "deposit":
             ident,amount,before = args
             stock = self.bank.view()
@@ -806,6 +1057,8 @@ class Trainer(BotScript):
         if ok:
             self.pending = None
         elif self.now>=end:
+            if self.in_list and kind in ("empty","deposit"):
+                raise Hold("Verify the bank transfer before resuming the list.")
             self.pending = None
             raise Hold(label+" unconfirmed. Check and resume.")
 
@@ -839,10 +1092,17 @@ class Trainer(BotScript):
             self.game.queue_action(component_click(iface,comp,option=options[0],sub_slot=item.slot))
         self.action("Emptying container",send,("empty",self.total(stock)))
 
+    def box_note(self):
+        if TREES[self.method][0] in ("Choking ivy","Petrified roots","Hollow","Bamboo","Golden bamboo"):
+            return "No wood box used for this method."
+        if self.loaded==self.revision:
+            return ("Carrying "+self.box_label+" · compatible logs only.") if self.box else "No wood box detected · using backpack."
+        return "Optional: bring a compatible wood box in your backpack. No bar needed."
+
     def configure(self):
         self.tree,self.minimum,self.loot,self.names = TREES[self.method]
         self.bait = ()
-        if self.tree not in ("Choking ivy","Petrified roots","Hollow"):
+        if self.tree not in ("Choking ivy","Petrified roots","Hollow","Bamboo","Golden bamboo"):
             self.box = next((i.item_id for i in self.pack.occupied() if name_of(i) in WOOD_BOXES),None)
 
     def extra(self,name):
